@@ -18,9 +18,15 @@ if ~exist('log_debit', 'var') || ~exist('log_cmd', 'var')
     error('Données de simulation absentes. Lancez la simulation d''abord.');
 end
 
-t = log_debit.time;
-Q_measured = log_debit.signals.values;
-cmd_vfd    = log_cmd.signals.values;
+if isa(log_debit, 'timeseries')
+    t = log_debit.Time;
+    Q_measured = log_debit.Data;
+    cmd_vfd    = log_cmd.Data;
+else
+    t = log_debit.time;
+    Q_measured = log_debit.signals.values;
+    cmd_vfd    = log_cmd.signals.values;
+end
 
 fprintf('[Données] %d échantillons, durée = %.0f s\n', length(t), t(end));
 
@@ -28,10 +34,15 @@ fprintf('[Données] %d échantillons, durée = %.0f s\n', length(t), t(end));
 %  2. Calcul des KPIs de Performance
 %  -----------------------------------------------------------------------
 
-% --- Erreur de suivi du débit normalisé ---
-Q_error = Q_norm_setpoint - Q_measured;
-Q_error_rms = rms(Q_error);
-Q_error_max = max(abs(Q_error));
+% --- Erreur de régulation (hors transitoire de démarrage, t > 500s)
+idx_steady = t > 500;
+if any(idx_steady)
+    Q_error_rms = sqrt(mean((Q_norm_setpoint - Q_measured(idx_steady)).^2));
+    Q_error_max = max(abs(Q_norm_setpoint - Q_measured(idx_steady)));
+else
+    Q_error_rms = sqrt(mean((Q_norm_setpoint - Q_measured).^2));
+    Q_error_max = max(abs(Q_norm_setpoint - Q_measured));
+end
 Q_error_pct = (Q_error_rms / Q_norm_setpoint) * 100;
 
 fprintf('\n--- KPIs de Régulation ---\n');
@@ -159,3 +170,7 @@ end
 fprintf('  Stabilité         : PM = %.1f°, GM = %.1f dB\n', Pm, 20*log10(Gm));
 fprintf('  Économie énergie  : %.0f EUR/an (%.1f%%)\n', savings_sim, savings_sim_pct);
 fprintf('================================================\n');
+
+% Save figures for review
+saveas(figure(1), 'results_time_series.png');
+saveas(figure(2), 'results_bode.png');
