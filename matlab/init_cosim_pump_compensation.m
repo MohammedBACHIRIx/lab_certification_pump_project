@@ -134,12 +134,26 @@ fprintf('[Filtre]  Ts = %.3f s, f_cutoff = %.1f Hz, alpha = %.4f\n', ...
 K_process  = K_vfd * k_pump;        % Gain statique du procédé
 tau_eq     = tau_vfd + tau_Debit;    % Constante de temps équivalente
 
+% Limite de stabilité imposée par le retard de transport
+Kp_max_stable = 1 / (2 * tau_transport * K_process);
+
 % Ziegler-Nichols pour système avec retard pur
-Kp_init = 0.9 * tau_eq / (K_process * tau_transport);
+Kp_zn = 0.9 * tau_eq / (K_process * tau_transport);
 Ti_init = 3.3 * tau_transport;       % Temps intégral [s]
+
+% Clamper Kp à 70% de la limite de stabilité si Z-N dépasse
+if Kp_zn >= Kp_max_stable
+    Kp_init = 0.7 * Kp_max_stable;   % Marge de sécurité 30%
+    fprintf('\n[PI Init] WARNING: Z-N Kp (%.4f) > Kp_max_stable (%.4f)\n', Kp_zn, Kp_max_stable);
+    fprintf('[PI Init] Kp clampé à 0.7 * Kp_max = %.4f (delay-dominant process)\n', Kp_init);
+else
+    Kp_init = Kp_zn;
+end
 Ki_init = Kp_init / Ti_init;         % Gain intégral
 
-fprintf('\n[PI Init] Kp = %.4f, Ti = %.2f s, Ki = %.6f\n', Kp_init, Ti_init, Ki_init);
+fprintf('[PI Init] Kp = %.4f, Ti = %.2f s, Ki = %.6f\n', Kp_init, Ti_init, Ki_init);
+fprintf('[PI Init] Kp_max_stable = %.4f (marge = %.0f%%)\n', ...
+        Kp_max_stable, (1 - Kp_init/Kp_max_stable)*100);
 fprintf('[PI Init] (À affiner avec pidTuner ou PID_Compact Tuning)\n');
 
 % Limites d'Anti-Windup
@@ -234,11 +248,10 @@ assert(N_operating >= f_min && N_operating <= f_max, ...
 fprintf('  OK : N_operating (%.1f Hz) dans plage VFD [%d-%d Hz]\n', N_operating, f_min, f_max);
 
 % Vérification critère de stabilité (retard vs gain)
-Kp_max_stable = 1 / (2 * tau_transport * K_process);
-assert(Kp_init < Kp_max_stable, ...
-    'ERREUR: Kp_init (%.4f) > Kp_max_stable (%.4f)! Instable.', ...
-    Kp_init, Kp_max_stable);
-fprintf('  OK : Kp (%.4f) < Kp_max_stable (%.4f) — Marge OK\n', Kp_init, Kp_max_stable);
+% (Kp_max_stable déjà calculé en section 8, Kp clampé si nécessaire)
+stability_margin_pct = (1 - Kp_init / Kp_max_stable) * 100;
+fprintf('  OK : Kp (%.4f) < Kp_max_stable (%.4f) — Marge %.0f%%\n', ...
+        Kp_init, Kp_max_stable, stability_margin_pct);
 
 % Shannon: Ts doit être <= tau_transport / 5
 assert(Ts <= tau_transport / 5, ...
